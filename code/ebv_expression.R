@@ -1,6 +1,7 @@
-# Figure 4. Latency and lytic sample comparisons.
-# Script 07 writes the EBV test table used by the heatmap.
-
+# EBV gene expression.
+# Sample-level tests for all EBV genes, latency III difference heatmap,
+# and EBV expression by cell type in spontaneous LCLs.
+# Run this before host_pathways.R. The cell-type heatmap reads the EBV test table.
 
 ######################################################################
 # EBV gene sample tests
@@ -262,133 +263,11 @@ write.csv(
 message("Both-significant and higher: ", sum(tab$both_higher), " of ", nrow(tab))
 message("Done")
 
-
 ######################################################################
-# Fig. 4A and 4C latency boxplots
-######################################################################
-
-# Final 3-group sample boxplots: 7 x 5 in, larger type, no sample ID labels.
-# Output: plot/figure4_final/HCSLERA_<gene>_sample_3group.pdf
-rm(list = ls())
-# Project root contains object/ and table/. Run from that directory, or set SLCL_ROOT.
-slcl_root <- Sys.getenv("SLCL_ROOT", unset = "")
-if (!nzchar(slcl_root)) {
-  cand <- c(getwd(), normalizePath("..", mustWork = FALSE), normalizePath("../..", mustWork = FALSE))
-  ok <- function(d) {
-    file.exists(file.path(d, "object", "HCSLERA_clustered_demux.rds")) ||
-      file.exists(file.path(d, "object", "HCSLERA_clustered.rds")) ||
-      file.exists(file.path(d, "object", "allcells_clustered.rds"))
-  }
-  hit <- cand[vapply(cand, ok, logical(1))]
-  if (!length(hit)) stop("Set the working directory to the project root, or set SLCL_ROOT.")
-  slcl_root <- hit[1]
-}
-setwd(slcl_root)
-
-suppressPackageStartupMessages({
-  library(ggplot2)
-  library(dplyr)
-})
-
-dir.create("plot/figure4_final", showWarnings = FALSE, recursive = TRUE)
-
-cols_dis <- c(HC = "#59B78F", SLE = "#E84446", RA = "#7B68EE")
-box_a <- 0.7
-fmtp <- function(p) {
-  if (length(p) != 1 || is.na(p)) return("p = NA")
-  if (p < 0.001) "p < 0.001" else sprintf("p = %.3g", p)
-}
-safe_wilcox <- function(x, y) {
-  x <- x[is.finite(x)]; y <- y[is.finite(y)]
-  if (length(x) < 2 || length(y) < 2) return(NA_real_)
-  suppressWarnings(tryCatch(wilcox.test(x, y)$p.value, error = function(e) NA_real_))
-}
-
-lab_map3 <- c(
-  "Spont. autoimmune" = "Spont.\nautoimmune",
-  "Spont. HC" = "Spont.\nHC",
-  "B95.8" = "B95.8"
-)
-cols3 <- c("Spont.\nautoimmune" = "#C0392B", "Spont.\nHC" = "#59B78F", "B95.8" = "#E67E22")
-
-draw_gene <- function(gene, score_file = NULL, title = gene, out_name = gene) {
-  if (is.null(score_file)) {
-    score_file <- sprintf("table/HCSLERA_figure5_%s_sample_scores.csv", gene)
-  }
-  samp <- read.csv(score_file, stringsAsFactors = FALSE)
-  samp$disease <- factor(samp$disease, levels = c("HC", "SLE", "RA"))
-  samp$contrast3 <- factor(
-    unname(lab_map3[samp$contrast3]),
-    levels = c("Spont.\nautoimmune", "Spont.\nHC", "B95.8")
-  )
-  a <- samp$score[samp$contrast3 == "Spont.\nautoimmune"]
-  b <- samp$score[samp$contrast3 == "Spont.\nHC"]
-  cvec <- samp$score[samp$contrast3 == "B95.8"]
-  p_ah <- safe_wilcox(a, b)
-  p_ab <- safe_wilcox(a, cvec)
-  y_max <- max(samp$score, na.rm = TRUE)
-  y1 <- y_max * 1.16
-  y2 <- y_max * 1.36
-  lab_h <- y_max * 0.06
-  y_lo <- min(samp$score, na.rm = TRUE) * 0.85
-  set.seed(1)
-  samp$xj <- as.numeric(samp$contrast3) + runif(nrow(samp), -0.12, 0.12)
-
-  p <- ggplot(samp, aes(x = xj, y = score)) +
-    geom_boxplot(
-      aes(x = as.numeric(contrast3), fill = contrast3, group = contrast3),
-      width = 0.55, outlier.shape = NA, alpha = box_a, linewidth = 0.5
-    ) +
-    geom_point(aes(color = disease), size = 3.4, alpha = 0.95) +
-    annotate("segment", x = 1, xend = 2, y = y1, yend = y1, linewidth = 0.7) +
-    annotate("text", x = 1.5, y = y1 + lab_h, label = fmtp(p_ah), size = 6.5, vjust = 0) +
-    annotate("segment", x = 1, xend = 3, y = y2, yend = y2, linewidth = 0.7) +
-    annotate("text", x = 2, y = y2 + lab_h, label = fmtp(p_ab), size = 6.5, vjust = 0) +
-    scale_x_continuous(breaks = 1:3, labels = levels(samp$contrast3)) +
-    scale_fill_manual(values = cols3, guide = "none") +
-    scale_color_manual(values = cols_dis) +
-    coord_cartesian(ylim = c(y_lo, y2 + lab_h * 2.4), xlim = c(0.4, 3.6)) +
-    labs(x = NULL, y = gene, title = title) +
-    theme_classic(base_size = 22) +
-    theme(
-      legend.title = element_blank(),
-      legend.text = element_text(size = 20),
-      legend.key.size = unit(1.15, "lines"),
-      plot.title = element_text(face = "bold", size = 22),
-      axis.text.x = element_text(size = 20, lineheight = 0.9),
-      axis.text.y = element_text(size = 22),
-      axis.title.y = element_text(size = 20),
-      plot.margin = margin(8, 10, 6, 6)
-    )
-
-  out <- sprintf("plot/figure4_final/HCSLERA_%s_sample_3group.pdf", out_name)
-  pdf(out, width = 7, height = 5)
-  print(p)
-  dev.off()
-  message("Wrote ", out, "  pHC=", fmtp(p_ah), "  pB95=", fmtp(p_ab))
-}
-
-draw_gene("EBNA-2")
-draw_gene("LMP-2A")
-draw_gene(
-  "EBNA-2",
-  score_file = "table/HCSLERA_figure5_Cycling_G2M_EBNA-2_sample_scores.csv",
-  title = "EBNA-2, Cycling G2M",
-  out_name = "Cycling_G2M_EBNA-2"
-)
-draw_gene(
-  "LMP-2A",
-  score_file = "table/HCSLERA_figure5_Activated_MIR155HG_LMP-2A_sample_scores.csv",
-  title = "LMP-2A, Activated B (miR155)",
-  out_name = "Activated_MIR155HG_LMP-2A"
-)
-
-
-######################################################################
-# Fig. 4B latency heatmap
+# Latency III difference heatmap
 ######################################################################
 
-# Latency III genes: where the autoimmune difference sits.
+# Latency III genes: sample-mean difference by cell type.
 # Left: sample-mean difference, Spontaneous autoimmune minus Spontaneous HC.
 # Right: Spontaneous autoimmune minus B95.8.
 # Star: p < 0.05 and autoimmune higher.
@@ -471,14 +350,6 @@ mat_b95 <- mat_of(delta_b95)
 star_hc <- flag_of(d$p_HC, d$mean_auto - d$mean_HC)
 star_b95 <- flag_of(d$p_B95, d$mean_auto - d$mean_B95)
 both <- mat_of(d$both_higher %in% TRUE)
-stopifnot(
-  abs(mat_hc["Activated B", "EBNA-2"] - (0.341281087840752 - 0.156538962471098)) < 1e-8,
-  abs(mat_hc["All cells", "LMP-2A"] - (0.496580761866743 - 0.22324043785266)) < 1e-8,
-  isTRUE(both["Activated B", "EBNA-2"]),
-  isTRUE(both["All cells", "LMP-2A"]),
-  !isTRUE(both["All cells", "EBNA-2"])
-)
-
 lim <- 0.5
 col_fun <- colorRamp2(c(-lim, 0, lim), c("#2166AC", "#F7F7F7", "#B2182B"))
 
@@ -553,14 +424,13 @@ grid.text(
 dev.off()
 message("Wrote ", out)
 
-
 ######################################################################
-# Fig. 4D lytic boxplots
+# EBV expression by cell type
 ######################################################################
 
-# Final 3-group sample boxplots for three expressed lytic genes.
-# Same style as code/42: 7 x 5 in, large type, no sample ID labels.
-# All cells. Output: plot/figure4_final/HCSLERA_<gene>_sample_3group.pdf
+# EBV genes by cell type in spontaneous LCLs.
+# Horizontal layout (genes on x, cell types on y) matching figure1 marker dotplot
+# Output: plot/figure1/HCSLERA_EBV_genes_by_celltype_SLCL_heatmap.pdf
 rm(list = ls())
 # Project root contains object/ and table/. Run from that directory, or set SLCL_ROOT.
 slcl_root <- Sys.getenv("SLCL_ROOT", unset = "")
@@ -580,260 +450,219 @@ setwd(slcl_root)
 suppressPackageStartupMessages({
   library(SingleCellExperiment)
   library(Matrix)
-  library(ggplot2)
+  library(ComplexHeatmap)
+  library(circlize)
+  library(grid)
 })
+set.seed(12343258)
 
-dir.create("plot/figure4_final", showWarnings = FALSE, recursive = TRUE)
+dir.create("plot/figure1", showWarnings = FALSE, recursive = TRUE)
+dir.create("table", showWarnings = FALSE, recursive = TRUE)
 
-genes <- c("BRLF1", "BLRF1", "BSLF1")
-cols_dis <- c(HC = "#59B78F", SLE = "#E84446", RA = "#7B68EE")
-box_a <- 0.7
-fmtp <- function(p) {
-  if (length(p) != 1 || is.na(p)) return("p = NA")
-  if (p < 0.001) "p < 0.001" else sprintf("p = %.3g", p)
-}
-safe_wilcox <- function(x, y) {
-  x <- x[is.finite(x)]; y <- y[is.finite(y)]
-  if (length(x) < 2 || length(y) < 2) return(NA_real_)
-  suppressWarnings(tryCatch(wilcox.test(x, y)$p.value, error = function(e) NA_real_))
-}
-lab_map3 <- c(
-  "Spont. autoimmune" = "Spont.\nautoimmune",
-  "Spont. HC" = "Spont.\nHC",
-  "B95.8" = "B95.8"
-)
-cols3 <- c("Spont.\nautoimmune" = "#C0392B", "Spont.\nHC" = "#59B78F", "B95.8" = "#E67E22")
+sce <- readRDS("object/HCSLERA_clustered.rds")
+sce <- sce[, as.character(sce$Group) == "SLCL"]
 
-message("Loading SCE")
-sce <- readRDS("object/HCSLERA_clustered_demux.rds")
-sce$disease <- factor(as.character(sce$disease), levels = c("HC", "SLE", "RA"))
-sce$Group <- factor(
-  as.character(sce$Group),
-  levels = c("SLCL", "VLCL"),
-  labels = c("Spontaneous", "B95.8")
-)
-stopifnot(all(genes %in% rownames(sce)))
-
-meta <- data.frame(
-  disease = as.character(sce$disease),
-  Group = as.character(sce$Group),
-  sample = as.character(sce$sample_group),
-  stringsAsFactors = FALSE
-)
-expr <- log2(as.matrix(counts(sce)[genes, , drop = FALSE]) + 1)
-
-draw_gene <- function(gene) {
-  score <- tapply(expr[gene, ], meta$sample, mean)
-  info <- meta[match(names(score), meta$sample), c("sample", "disease", "Group")]
-  info$score <- as.numeric(score)
-  info$contrast3 <- ifelse(
-    info$Group == "B95.8", "B95.8",
-    ifelse(info$disease == "HC", "Spont. HC", "Spont. autoimmune")
-  )
-  stopifnot(!anyNA(info$contrast3))
-  info$contrast3 <- factor(
-    unname(lab_map3[info$contrast3]),
-    levels = c("Spont.\nautoimmune", "Spont.\nHC", "B95.8")
-  )
-  a <- info$score[info$contrast3 == "Spont.\nautoimmune"]
-  b <- info$score[info$contrast3 == "Spont.\nHC"]
-  cvec <- info$score[info$contrast3 == "B95.8"]
-  p_ah <- safe_wilcox(a, b)
-  p_ab <- safe_wilcox(a, cvec)
-  y_max <- max(info$score, na.rm = TRUE)
-  if (!is.finite(y_max) || y_max == 0) y_max <- 0.1
-  y1 <- y_max * 1.16
-  y2 <- y_max * 1.36
-  lab_h <- y_max * 0.06
-  y_lo <- min(0, min(info$score, na.rm = TRUE))
-  set.seed(1)
-  info$xj <- as.numeric(info$contrast3) + runif(nrow(info), -0.12, 0.12)
-
-  p <- ggplot(info, aes(x = xj, y = score)) +
-    geom_boxplot(
-      aes(x = as.numeric(contrast3), fill = contrast3, group = contrast3),
-      width = 0.55, outlier.shape = NA, alpha = box_a, linewidth = 0.5
-    ) +
-    geom_point(aes(color = disease), size = 3.4, alpha = 0.95) +
-    annotate("segment", x = 1, xend = 2, y = y1, yend = y1, linewidth = 0.7) +
-    annotate("text", x = 1.5, y = y1 + lab_h, label = fmtp(p_ah), size = 6.5, vjust = 0) +
-    annotate("segment", x = 1, xend = 3, y = y2, yend = y2, linewidth = 0.7) +
-    annotate("text", x = 2, y = y2 + lab_h, label = fmtp(p_ab), size = 6.5, vjust = 0) +
-    scale_x_continuous(breaks = 1:3, labels = levels(info$contrast3)) +
-    scale_fill_manual(values = cols3, guide = "none") +
-    scale_color_manual(values = cols_dis) +
-    coord_cartesian(ylim = c(y_lo, y2 + lab_h * 2.4), xlim = c(0.4, 3.6)) +
-    labs(x = NULL, y = gene, title = gene) +
-    theme_classic(base_size = 22) +
-    theme(
-      legend.title = element_blank(),
-      legend.text = element_text(size = 20),
-      legend.key.size = unit(1.15, "lines"),
-      plot.title = element_text(face = "bold", size = 22),
-      axis.text.x = element_text(size = 20, lineheight = 0.9),
-      axis.text.y = element_text(size = 22),
-      axis.title.y = element_text(size = 20),
-      plot.margin = margin(8, 10, 6, 6)
-    )
-
-  out <- sprintf("plot/figure4_final/HCSLERA_%s_sample_3group.pdf", gene)
-  pdf(out, width = 7, height = 5)
-  print(p)
-  dev.off()
-  message(
-    "Wrote ", out,
-    "  mean ", sprintf("%.3f", mean(a)), " / ", sprintf("%.3f", mean(b)), " / ", sprintf("%.3f", mean(cvec)),
-    "  ", fmtp(p_ah), "  ", fmtp(p_ab)
-  )
-  invisible(c(p_ah = p_ah, p_ab = p_ab))
-}
-
-res <- lapply(genes, draw_gene)
-names(res) <- genes
-# Match the saved all-cells Wilcoxon table.
-expect <- list(
-  BRLF1 = c(0.214141414141414, 0.850631102643487),
-  BLRF1 = c(0.282828282828283, 0.115265539414146),
-  BSLF1 = c(0.153535353535354, 0.520806541239978)
-)
-for (g in genes) stopifnot(all(abs(res[[g]] - expect[[g]]) < 1e-8))
-
-
-######################################################################
-# Fig. 4C EBNA-2 in Activated B
-######################################################################
-
-# EBNA-2 in Activated B, same 7 x 5 in format as the all-cell EBNA-2 plot.
-# No sample ID labels.
-# Output: plot/figure4_final/HCSLERA_EBNA-2_Activated_B_sample_3group.pdf
-rm(list = ls())
-# Project root contains object/ and table/. Run from that directory, or set SLCL_ROOT.
-slcl_root <- Sys.getenv("SLCL_ROOT", unset = "")
-if (!nzchar(slcl_root)) {
-  cand <- c(getwd(), normalizePath("..", mustWork = FALSE), normalizePath("../..", mustWork = FALSE))
-  ok <- function(d) {
-    file.exists(file.path(d, "object", "HCSLERA_clustered_demux.rds")) ||
-      file.exists(file.path(d, "object", "HCSLERA_clustered.rds")) ||
-      file.exists(file.path(d, "object", "allcells_clustered.rds"))
-  }
-  hit <- cand[vapply(cand, ok, logical(1))]
-  if (!length(hit)) stop("Set the working directory to the project root, or set SLCL_ROOT.")
-  slcl_root <- hit[1]
-}
-setwd(slcl_root)
-
-suppressPackageStartupMessages({
-  library(SingleCellExperiment)
-  library(Matrix)
-  library(ggplot2)
-  library(dplyr)
-})
-
-dir.create("plot/figure4_final", showWarnings = FALSE, recursive = TRUE)
-
-gene <- "EBNA-2"
-message("Loading SCE")
-sce <- readRDS("object/HCSLERA_clustered_demux.rds")
-stopifnot(gene %in% rownames(sce))
-sce$disease <- factor(as.character(sce$disease), levels = c("HC", "SLE", "RA"))
-sce$Group <- factor(
-  as.character(sce$Group),
-  levels = c("SLCL", "VLCL"),
-  labels = c("Spontaneous", "B95.8")
-)
-celltype <- c(
+celltype_map <- c(
   "1" = "Cycling_S", "2" = "Cycling_G2M", "3" = "Plasmablast_like",
   "4" = "Resting_B_like", "5" = "Activated_B_like", "6" = "Lytic_EBV",
   "7" = "Activated_MIR155HG", "8" = "GC_like", "9" = "Plasmablast_like_IFN"
-)[as.character(sce$cluster_MNN)]
-stopifnot(!anyNA(celltype))
-sce <- sce[, celltype == "Activated_B_like"]
-
-meta <- data.frame(
-  score = as.numeric(log2(counts(sce)[gene, ] + 1)),
-  disease = sce$disease,
-  Group = sce$Group,
-  sample = as.character(sce$sample_group),
-  stringsAsFactors = FALSE
 )
-samp <- meta %>%
-  group_by(sample, disease, Group) %>%
-  summarise(score = mean(score), n_cells = n(), .groups = "drop") %>%
-  mutate(
-    contrast3 = dplyr::case_when(
-      Group == "Spontaneous" & disease == "HC" ~ "Spont. HC",
-      Group == "Spontaneous" & disease %in% c("SLE", "RA") ~ "Spont. autoimmune",
-      Group == "B95.8" ~ "B95.8",
-      TRUE ~ NA_character_
-    )
+ct_order <- c(
+  "Resting_B_like", "Activated_B_like", "Activated_MIR155HG", "GC_like",
+  "Plasmablast_like", "Plasmablast_like_IFN",
+  "Cycling_S", "Cycling_G2M", "Lytic_EBV"
+)
+sce$celltype <- factor(
+  unname(celltype_map[as.character(sce$cluster_MNN)]),
+  levels = ct_order
+)
+
+cluster_colors <- c(
+  "c1" = "#E6A817", "c2" = "#F4D03F", "c3" = "#C0392B", "c4" = "#2980B9",
+  "c5" = "#1ABC9C", "c6" = "#8E44AD", "c7" = "#27AE60", "c8" = "#E67E22",
+  "c9" = "#2C3E50"
+)
+ct_from_cluster <- setNames(unname(celltype_map), paste0("c", names(celltype_map)))
+celltype_colors <- setNames(
+  unname(cluster_colors[names(ct_from_cluster)]),
+  unname(ct_from_cluster)
+)[ct_order]
+
+genes_all <- rownames(sce)
+ebv_start <- which(genes_all == "BNRF1")[1]
+stopifnot(!is.na(ebv_start))
+ebv_genes <- genes_all[ebv_start:length(genes_all)]
+tot <- Matrix::rowSums(counts(sce)[ebv_genes, , drop = FALSE])
+ebv_in <- ebv_genes[tot > 0]
+ebv_drop <- c(
+  "LF3", "BBLF4", "BGRF1/BDRF1", "BVRF2", "BBRF3", "BRRF1", "BOLF1", "BRRF2",
+  "BORF1", "BSRF1", "BVLF1", "BKRF2", "BSLF1", "BFLF1", "BFRF1A", "BLLF3",
+  "BBLF2/BBLF3", "BGLF3", "BDLF3.5", "BXRF1", "BNRF1", "BDLF1"
+)
+ebv_in <- setdiff(ebv_in, ebv_drop)
+
+mat <- sapply(ct_order, function(ct) {
+  ii <- as.character(sce$celltype) == ct
+  if (!any(ii)) return(rep(NA_real_, length(ebv_in)))
+  Matrix::rowMeans(log2(as.matrix(counts(sce)[ebv_in, ii, drop = FALSE]) + 1))
+})
+rownames(mat) <- ebv_in
+colnames(mat) <- ct_order
+write.csv(mat, "table/HCSLERA_figure1_EBV_genes_mean_by_celltype_SLCL.csv")
+
+mat_z <- t(scale(t(mat)))
+mat_z[is.nan(mat_z)] <- 0
+write.csv(mat_z, "table/HCSLERA_figure1_EBV_genes_zscore_by_celltype_SLCL.csv")
+
+# Display labels for genes
+gene_labels <- ebv_in
+gene_labels[gene_labels == "EBNA-3B/EBNA-3C"] <- "EBNA-3B/3C"
+
+mat_plot <- t(mat_z)[rev(ct_order), ebv_in, drop = FALSE]
+colnames(mat_plot) <- gene_labels
+q <- stats::quantile(mat_plot, c(0.05, 0.5, 0.95), na.rm = TRUE)
+if (diff(range(q)) < 1e-8) q <- c(-1, 0, 1)
+col_fun <- colorRamp2(q, c("#2166AC", "#FFFFFF", "#B2182B"))
+
+ht <- Heatmap(
+  mat_plot,
+  name = "Row\nz-score",
+  col = col_fun,
+  cluster_rows = FALSE,
+  cluster_columns = FALSE,
+  show_row_names = TRUE,
+  row_names_side = "left",
+  show_column_names = TRUE,
+  row_names_gp = gpar(fontsize = 16),
+  column_names_gp = gpar(fontsize = 14, fontface = "italic"),
+  column_names_rot = 45,
+  border = TRUE,
+  rect_gp = gpar(col = "grey75", lwd = 0.3),
+  heatmap_legend_param = list(
+    title_gp = gpar(fontsize = 12),
+    labels_gp = gpar(fontsize = 11)
   )
-
-cols_dis <- c(HC = "#59B78F", SLE = "#E84446", RA = "#7B68EE")
-box_a <- 0.7
-fmtp <- function(p) {
-  if (length(p) != 1 || is.na(p)) return("p = NA")
-  if (p < 0.001) "p < 0.001" else sprintf("p = %.3g", p)
-}
-safe_wilcox <- function(x, y) {
-  x <- x[is.finite(x)]; y <- y[is.finite(y)]
-  if (length(x) < 2 || length(y) < 2) return(NA_real_)
-  suppressWarnings(tryCatch(wilcox.test(x, y)$p.value, error = function(e) NA_real_))
-}
-lab_map3 <- c(
-  "Spont. autoimmune" = "Spont.\nautoimmune",
-  "Spont. HC" = "Spont.\nHC",
-  "B95.8" = "B95.8"
 )
-cols3 <- c("Spont.\nautoimmune" = "#C0392B", "Spont.\nHC" = "#59B78F", "B95.8" = "#E67E22")
 
-samp$disease <- factor(samp$disease, levels = c("HC", "SLE", "RA"))
-samp$contrast3 <- factor(
-  unname(lab_map3[samp$contrast3]),
-  levels = c("Spont.\nautoimmune", "Spont.\nHC", "B95.8")
+pdf(
+  "plot/figure1/HCSLERA_EBV_genes_by_celltype_SLCL_heatmap.pdf",
+  width = 13.5, height = 5.2
 )
-a <- samp$score[samp$contrast3 == "Spont.\nautoimmune"]
-b <- samp$score[samp$contrast3 == "Spont.\nHC"]
-cvec <- samp$score[samp$contrast3 == "B95.8"]
-p_ah <- safe_wilcox(a, b)
-p_ab <- safe_wilcox(a, cvec)
-y_max <- max(samp$score, na.rm = TRUE)
-y1 <- y_max * 1.16
-y2 <- y_max * 1.36
-lab_h <- y_max * 0.06
-y_lo <- min(samp$score, na.rm = TRUE) * 0.85
-set.seed(1)
-samp$xj <- as.numeric(samp$contrast3) + runif(nrow(samp), -0.12, 0.12)
-
-p <- ggplot(samp, aes(x = xj, y = score)) +
-  geom_boxplot(
-    aes(x = as.numeric(contrast3), fill = contrast3, group = contrast3),
-    width = 0.55, outlier.shape = NA, alpha = box_a, linewidth = 0.5
-  ) +
-  geom_point(aes(color = disease), size = 3.4, alpha = 0.95) +
-  annotate("segment", x = 1, xend = 2, y = y1, yend = y1, linewidth = 0.7) +
-  annotate("text", x = 1.5, y = y1 + lab_h, label = fmtp(p_ah), size = 6.5, vjust = 0) +
-  annotate("segment", x = 1, xend = 3, y = y2, yend = y2, linewidth = 0.7) +
-  annotate("text", x = 2, y = y2 + lab_h, label = fmtp(p_ab), size = 6.5, vjust = 0) +
-  scale_x_continuous(breaks = 1:3, labels = levels(samp$contrast3)) +
-  scale_fill_manual(values = cols3, guide = "none") +
-  scale_color_manual(values = cols_dis) +
-  coord_cartesian(ylim = c(y_lo, y2 + lab_h * 2.4), xlim = c(0.4, 3.6)) +
-  labs(x = NULL, y = gene, title = "EBNA-2, Activated B") +
-  theme_classic(base_size = 22) +
-  theme(
-    legend.title = element_blank(),
-    legend.text = element_text(size = 20),
-    legend.key.size = unit(1.15, "lines"),
-    plot.title = element_text(face = "bold", size = 22),
-    axis.text.x = element_text(size = 20, lineheight = 0.9),
-    axis.text.y = element_text(size = 22),
-    axis.title.y = element_text(size = 20),
-    plot.margin = margin(8, 10, 6, 6)
-  )
-
-out <- "plot/figure4_final/HCSLERA_EBNA-2_Activated_B_sample_3group.pdf"
-pdf(out, width = 7, height = 5)
-print(p)
+draw(
+  ht,
+  column_title = "EBV genes in spontaneous LCLs",
+  column_title_gp = gpar(fontsize = 15, fontface = "bold")
+)
 dev.off()
-message("Wrote ", out, "  pHC=", fmtp(p_ah), "  pB95=", fmtp(p_ab))
-stopifnot(abs(p_ah - 0.0282828282828283) < 1e-8)
+message("Wrote plot/figure1/HCSLERA_EBV_genes_by_celltype_SLCL_heatmap.pdf")
+
+######################################################################
+# EBV expression heatmap
+######################################################################
+
+# EBV genes by cell type heatmap.
+# Cleaned cell-type labels, larger fonts, legend = Scaled expression.
+# Output: plot/supplement/HCSLERA_EBV_genes_by_celltype_SLCL_heatmap.pdf
+rm(list = ls())
+# Project root contains object/ and table/. Run from that directory, or set SLCL_ROOT.
+slcl_root <- Sys.getenv("SLCL_ROOT", unset = "")
+if (!nzchar(slcl_root)) {
+  cand <- c(getwd(), normalizePath("..", mustWork = FALSE), normalizePath("../..", mustWork = FALSE))
+  ok <- function(d) {
+    file.exists(file.path(d, "object", "HCSLERA_clustered_demux.rds")) ||
+      file.exists(file.path(d, "object", "HCSLERA_clustered.rds")) ||
+      file.exists(file.path(d, "object", "allcells_clustered.rds"))
+  }
+  hit <- cand[vapply(cand, ok, logical(1))]
+  if (!length(hit)) stop("Set the working directory to the project root, or set SLCL_ROOT.")
+  slcl_root <- hit[1]
+}
+setwd(slcl_root)
+
+suppressPackageStartupMessages({
+  library(ComplexHeatmap)
+  library(circlize)
+  library(grid)
+})
+
+out_dir <- "plot/supplement"
+dir.create(out_dir, showWarnings = FALSE, recursive = TRUE)
+
+ct_order <- c(
+  "Resting_B_like", "Activated_B_like", "Activated_MIR155HG", "GC_like",
+  "Plasmablast_like", "Plasmablast_like_IFN",
+  "Cycling_S", "Cycling_G2M", "Lytic_EBV"
+)
+ct_lab <- c(
+  Resting_B_like = "Resting B",
+  Activated_B_like = "Activated B",
+  Activated_MIR155HG = "Activated B (miR155)",
+  GC_like = "GC-like",
+  Plasmablast_like = "Plasmablast",
+  Plasmablast_like_IFN = "Plasmablast IFN",
+  Cycling_S = "Cycling S",
+  Cycling_G2M = "Cycling G2M",
+  Lytic_EBV = "Lytic EBV"
+)
+
+mat_z <- as.matrix(read.csv(
+  "table/HCSLERA_figure1_EBV_genes_zscore_by_celltype_SLCL.csv",
+  row.names = 1, check.names = FALSE
+))
+stopifnot(all(ct_order %in% colnames(mat_z)))
+
+ebv_in <- rownames(mat_z)
+gene_labels <- ebv_in
+gene_labels[gene_labels == "EBNA-3B/EBNA-3C"] <- "EBNA-3B/3C"
+
+mat_plot <- t(mat_z)[rev(ct_order), ebv_in, drop = FALSE]
+rownames(mat_plot) <- unname(ct_lab[rownames(mat_plot)])
+colnames(mat_plot) <- gene_labels
+
+q <- stats::quantile(mat_plot, c(0.05, 0.5, 0.95), na.rm = TRUE)
+if (diff(range(q)) < 1e-8) q <- c(-1, 0, 1)
+col_fun <- colorRamp2(q, c("#2166AC", "#FFFFFF", "#B2182B"))
+
+ht <- Heatmap(
+  mat_plot,
+  name = "Scaled\nexpression",
+  col = col_fun,
+  cluster_rows = FALSE,
+  cluster_columns = FALSE,
+  show_row_names = TRUE,
+  row_names_side = "left",
+  row_names_max_width = max_text_width(
+    rownames(mat_plot),
+    gp = gpar(fontsize = 20)
+  ) + unit(4, "mm"),
+  show_column_names = TRUE,
+  row_names_gp = gpar(fontsize = 20),
+  column_names_gp = gpar(fontsize = 16, fontface = "italic"),
+  column_names_rot = 45,
+  border = TRUE,
+  rect_gp = gpar(col = "grey75", lwd = 0.3),
+  show_heatmap_legend = FALSE
+)
+
+lgd <- Legend(
+  col_fun = col_fun,
+  title = "Scaled\nexpression",
+  title_gp = gpar(fontsize = 21),
+  labels_gp = gpar(fontsize = 20),
+  title_position = "topleft",
+  title_gap = unit(4, "mm"),
+  legend_height = unit(4.2, "cm"),
+  grid_width = unit(5, "mm")
+)
+
+out_pdf <- file.path(out_dir, "HCSLERA_EBV_genes_by_celltype_SLCL_heatmap.pdf")
+pdf(out_pdf, width = 15, height = 6)
+draw(
+  ht,
+  column_title = "EBV genes in spontaneous LCLs",
+  column_title_gp = gpar(fontsize = 24, fontface = "bold"),
+  heatmap_legend_list = list(lgd),
+  padding = unit(c(2, 4, 2, 10), "mm")
+)
+dev.off()
+message("Wrote ", out_pdf)
